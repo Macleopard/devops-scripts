@@ -1,0 +1,87 @@
+apiVersion: opensearch.opster.io/v1
+kind: OpenSearchCluster
+metadata:
+  name: opensearch-single-node
+  namespace: logging
+spec:
+  security:
+    config:
+      adminCredentialsSecret:
+        name: admin-credentials-secret
+      securityConfigSecret:
+       name: opensearch-security-config
+    tls:
+       http:
+         generate: true 
+       transport:
+         generate: true
+         perNode: false
+  general:
+    defaultRepo: "mirror.gcr.io/opensearchproject"
+    httpPort: 9200
+    serviceName: opensearch-single-node
+    version: 3.2.0
+    pluginsList: 
+      [
+        "repository-s3",
+        "https://github.com/aiven/prometheus-exporter-plugin-for-opensearch/releases/download/3.2.0.0/prometheus-exporter-3.2.0.0.zip"
+      ]
+    setVMMaxMapCount: true
+  initHelper:
+    image: "mirror.gcr.io/busybox:1.36"
+    imagePullPolicy: IfNotPresent
+  dashboards:
+    image: "mirror.gcr.io/opensearchproject/opensearch-dashboards:3.2.0"
+    opensearchCredentialsSecret:
+      name: admin-credentials-secret
+    tls:
+      enable: true
+      generate: true
+    version: 3.2.0
+    enable: true
+    replicas: 1
+    resources:
+      requests:
+         memory: "256Mi"  
+         cpu: "100m"      
+      limits:
+         memory: "512Mi"
+         cpu: "200m"
+  nodePools:
+    - component: single-node
+      diskSize: "50Gi"
+      replicas: 1
+      # tolerations:
+      #   - key: "dedicated"
+      #     value: "power"
+      #     effect: "NoSchedule"
+      additionalConfig:
+        cluster.initial_master_nodes: ""
+        # Single node discovery - eliminates bootstrap node dependency
+        discovery.type: "single-node"
+        plugins.security.allow_default_init_securityindex: "true"
+        # Disable bootstrap checks for single node
+        bootstrap.memory_lock: "false"
+        # Reduce memory usage
+        cluster.routing.allocation.disk.threshold_enabled: "false"
+        # Optimize for single node
+        action.auto_create_index: "true"
+        cluster.max_shards_per_node: "10000"
+      resources:
+         requests:
+            memory: "4Gi"
+            cpu: "1000m"
+         limits:
+            memory: "6Gi"
+            cpu: "1500m"
+      roles:
+        - "data"
+        - "cluster_manager"
+        - "ingest"
+      # Persistent storage with Longhorn
+      persistence:
+        pvc:
+          storageClass: "longhorn"
+          accessModes:
+            - ReadWriteOnce
+
