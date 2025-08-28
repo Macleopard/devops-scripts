@@ -1,0 +1,63 @@
+#!/bin/bash
+
+MINIO_ALIAS="alias"
+TEMP_FILE="/tmp/minio_bucket_sizes.txt"
+
+size_to_bytes() {
+    local size_str="$1"
+    
+    if [[ "$size_str" == "0B" ]] || [[ -z "$size_str" ]]; then
+        echo "0"
+        return
+    fi
+    
+    # Извлекаем число и единицу
+    local num=$(echo "$size_str" | sed 's/[^0-9.]//g')
+    local unit=$(echo "$size_str" | sed 's/[0-9.]//g' | tr '[:lower:]' '[:upper:]')
+    
+    # Простая конвертация (приблизительная, только для сортировки)
+    case "$unit" in
+        "B"|"") echo "${num%.*}" ;;
+        "KIB"|"K") echo $(echo "$num * 1024" | bc -l | cut -d. -f1) ;;
+        "MIB"|"M") echo $(echo "$num * 1024 * 1024" | bc -l | cut -d. -f1) ;;
+        "GIB"|"G") echo $(echo "$num * 1024 * 1024 * 1024" | bc -l | cut -d. -f1) ;;
+        "TIB"|"T") echo $(echo "$num * 1024 * 1024 * 1024 * 1024" | bc -l | cut -d. -f1) ;;
+        *) echo "0" ;;
+    esac
+}
+
+echo "Размеры бакетов MinIO $MINIO_ALIAS:"
+echo "======================================="
+
+buckets=$(/data/minio-client ls "$MINIO_ALIAS" 2>/dev/null | awk '{print $5}' | grep -v '^$')
+
+# Создаем временный файл для результатов
+> "$TEMP_FILE"
+
+for bucket in $buckets; do
+    du_output=$(/data/minio-client du "$MINIO_ALIAS/$bucket" 2>/dev/null)
+    
+    if [ $? -eq 0 ] && [ -n "$du_output" ]; then
+        size_str=$(echo "$du_output" | awk '{print $1}')
+    else
+        size_str="0B"
+    fi
+    
+    # Добавляем размер в байтах для сортировки
+    size_bytes=$(size_to_bytes "$size_str")
+    echo "$size_bytes $size_str $bucket" >> "$TEMP_FILE"
+done
+
+printf "%-15s | %s\n" "Размер" "Бакет"
+echo "----------------+--------------------"
+
+# Сортируем по размеру в байтах (по убыванию) и выводим
+sort -nr "$TEMP_FILE" | while read -r size_bytes size_str bucket_name; do
+    printf "%-15s | %s\n" "$size_str" "$bucket_name"
+done
+
+# Очищаем временный файл
+rm -f "$TEMP_FILE"
+
+echo ""
+echo "Готово!"
